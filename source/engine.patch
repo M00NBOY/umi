@@ -255,10 +255,41 @@ index bb7e0a1..ab6fa0f 100644
      cached_text_buffer[j] = current_text_buffer[j];
  }
 diff --git a/src/PonscripterLabel.h b/src/PonscripterLabel.h
-index 5c054b1..4d0b593 100644
+index 5c054b1..81952c8 100644
 --- a/src/PonscripterLabel.h
 +++ b/src/PonscripterLabel.h
-@@ -663,6 +663,12 @@ private:
+@@ -33,6 +33,30 @@
+ #include <SDL_image.h>
+ #include <SDL_mixer.h>
+ 
++#ifdef __EMSCRIPTEN__
++/* The browser build links SDL_mixer 2.8, which (unlike the 2.0 shipped with
++ * the game) reports a channel as finished when the engine itself frees or
++ * closes it. That report arrives later as ONS_WAVE_EVENT and frees whatever
++ * sound was started on the channel in the meantime (an ambient loop replaced
++ * by another, a voice by the next). The engine's own stops stay unreported,
++ * as with 2.0: waveCallback ignores calls made while this count is set. */
++extern int web_quiet_halts;
++static inline void web_free_chunk(Mix_Chunk* chunk)
++{
++    ++web_quiet_halts;
++    Mix_FreeChunk(chunk);
++    --web_quiet_halts;
++}
++static inline void web_close_audio()
++{
++    ++web_quiet_halts;
++    Mix_CloseAudio();
++    --web_quiet_halts;
++}
++#define Mix_FreeChunk web_free_chunk
++#define Mix_CloseAudio web_close_audio
++#endif
++
+ #ifdef MP3_MAD
+ #include "MadWrapper.h"
+ #else
+@@ -663,6 +687,12 @@ private:
      Glyph current_glyph;
  
      int  refreshMode();
@@ -353,7 +384,7 @@ index 25a14ea..fde7208 100644
  
      int ignored;
 diff --git a/src/PonscripterLabel_event.cpp b/src/PonscripterLabel_event.cpp
-index f509bc2..524678b 100644
+index f509bc2..60fc016 100644
 --- a/src/PonscripterLabel_event.cpp
 +++ b/src/PonscripterLabel_event.cpp
 @@ -30,6 +30,9 @@
@@ -366,7 +397,23 @@ index f509bc2..524678b 100644
  
  #define EDIT_MODE_PREFIX "[EDIT MODE]  "
  #define EDIT_SELECT_STRING "MP3 vol (m)  SE vol (s)  Voice vol (v)  Numeric variable (n)"
-@@ -1191,6 +1194,16 @@ int PonscripterLabel::eventLoop()
+@@ -327,8 +330,15 @@ extern "C" Uint32 midiSDLCallback(Uint32 interval, void* param)
+ 
+ #endif
+ 
++#ifdef __EMSCRIPTEN__
++int web_quiet_halts = 0;
++#endif
++
+ extern "C" void waveCallback(int channel)
+ {
++#ifdef __EMSCRIPTEN__
++    if (web_quiet_halts) return; // stopped by the engine, not finished
++#endif
+     SDL_Event event;
+     event.type = ONS_WAVE_EVENT;
+     event.user.code = channel;
+@@ -1191,6 +1201,16 @@ int PonscripterLabel::eventLoop()
      SDL_GetMouseState(&last_mouse_x, &last_mouse_y);
  
      while (SDL_WaitEvent(&event)) {

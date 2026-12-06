@@ -3,6 +3,6 @@
   "short_name": "Umineko",
   "start_url": "./",
   "display": "fullscreen",
-  "background_color": "#0b0a0d",
-  "theme_color": "#0b0a0d"
+  "background_color": "#000000",
+  "theme_color": "#000000"
 }
