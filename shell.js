@@ -1395,10 +1395,15 @@
     return Boolean(button && (button.pressed || button.value > 0.5));
   }
 
-  /** Left or right button, pressed or released, where the pad's pointer is. */
-  function padButton(button, down) {
-    if (padCursor.active) Module._web_push_pointer(Math.round(padCursor.x), Math.round(padCursor.y), button, down);
-    else Module._web_push_button(button, down);
+  // The engine acts on releases: a pad button sends its press and release
+  // together as soon as it goes down, so the game answers at once.
+
+  /** A whole left or right click where the pad's pointer is. */
+  function padClick(button) {
+    for (const down of [1, 0]) {
+      if (padCursor.active) Module._web_push_pointer(Math.round(padCursor.x), Math.round(padCursor.y), button, down);
+      else Module._web_push_button(button, down);
+    }
   }
 
   function movePadCursor(pad, now, elapsed) {
@@ -1439,7 +1444,7 @@
     if (Module && !document.hidden) {
       for (const pad of pads) {
         movePadCursor(pad, now, elapsed);
-        const edge = (index, onDown, onUp, repeat) => {
+        const edge = (index, onDown, repeat) => {
           const key = pad.index + ':' + index;
           const down = padPressed(pad, index);
           const since = padHeld.get(key);
@@ -1451,7 +1456,6 @@
             onDown();
           } else if (!down && since !== undefined) {
             padHeld.delete(key);
-            if (onUp) onUp();
           }
         };
         // One click for all the click buttons together.
@@ -1459,17 +1463,17 @@
         const clickDown = PAD_CLICK.some((index) => padPressed(pad, index));
         if (clickDown && !padHeld.has(clickKey)) {
           padHeld.set(clickKey, now);
-          padButton(SDL_BUTTON_LEFT_PAD, 1);
+          padClick(SDL_BUTTON_LEFT_PAD);
         } else if (!clickDown && padHeld.has(clickKey)) {
           padHeld.delete(clickKey);
-          padButton(SDL_BUTTON_LEFT_PAD, 0);
         }
-        edge(PAD_BACK, () => Module._web_push_key(SDLK_ESCAPE, 1),
-          () => Module._web_push_key(SDLK_ESCAPE, 0));
-        edge(PAD_START, () => padButton(SDL_BUTTON_RIGHT, 1),
-          () => padButton(SDL_BUTTON_RIGHT, 0));
-        edge(PAD_UP, () => Module._web_push_wheel(1), null, true);
-        edge(PAD_DOWN, () => Module._web_push_wheel(-1), null, true);
+        edge(PAD_BACK, () => {
+          Module._web_push_key(SDLK_ESCAPE, 1);
+          Module._web_push_key(SDLK_ESCAPE, 0);
+        });
+        edge(PAD_START, () => padClick(SDL_BUTTON_RIGHT));
+        edge(PAD_UP, () => Module._web_push_wheel(1), true);
+        edge(PAD_DOWN, () => Module._web_push_wheel(-1), true);
       }
     }
     padLoop = requestAnimationFrame(pollPads);
