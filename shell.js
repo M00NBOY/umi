@@ -1342,26 +1342,82 @@
   // the shoulder buttons and triggers click, circle is Escape (the script
   // leaves its menus on it), Start is the right click (the menu), up and down
   // turn the pages as the mouse wheel does (up opens the backlog), repeating
-  // while held. The browser only reports a pad once one of its buttons was
-  // pressed with the page shown.
+  // while held. The left stick moves a pointer of its own (the engine's
+  // keyboard moves between buttons are switched off in this engine), drawn
+  // over the picture since the system's pointer stays where it is; once it
+  // has moved, the clicks are made where it is, until the mouse moves again.
+  // The browser only reports a pad once one of its buttons was pressed with
+  // the page shown.
   const PAD_CLICK = [0, 4, 5, 6, 7];
   const PAD_BACK = 1, PAD_START = 9, PAD_UP = 12, PAD_DOWN = 13;
   const SDLK_ESCAPE = 27;
   const SDL_BUTTON_LEFT_PAD = 1;
+  const PAD_DEAD_ZONE = 0.2;
+  const PAD_SPEED = 1.1;        // picture widths per second, stick fully over
+  const PAD_CURSOR_SHOWN = 3000; // ms the pointer stays drawn once still
   const padHeld = new Map(); // "pad:button" -> time it was pressed or repeated
+  const padCursorNode = $('pad-cursor');
+  const padCursor = { active: false, x: 0, y: 0, movedAt: 0 };
+  let mousePoint = null; // the mouse's last place in game pixels
   let padLoop = 0;
+  let padLastFrame = 0;
+
+  frame.addEventListener('mousemove', (event) => {
+    mousePoint = gamePoint(event);
+    if (padCursor.active) {
+      padCursor.active = false;
+      padCursorNode.hidden = true;
+    }
+  });
 
   function padPressed(pad, index) {
     const button = pad.buttons[index];
     return Boolean(button && (button.pressed || button.value > 0.5));
   }
 
+  /** Left or right button, pressed or released, where the pad's pointer is. */
+  function padButton(button, down) {
+    if (padCursor.active) Module._web_push_pointer(Math.round(padCursor.x), Math.round(padCursor.y), button, down);
+    else Module._web_push_button(button, down);
+  }
+
+  function movePadCursor(pad, now, elapsed) {
+    let [ax, ay] = [pad.axes[0] || 0, pad.axes[1] || 0];
+    const tilt = Math.hypot(ax, ay);
+    if (tilt < PAD_DEAD_ZONE) {
+      if (padCursor.active && now - padCursor.movedAt > PAD_CURSOR_SHOWN) padCursorNode.hidden = true;
+      return;
+    }
+    // Slow near the centre for aiming, fast at the edge.
+    const strength = Math.min(1, (tilt - PAD_DEAD_ZONE) / (1 - PAD_DEAD_ZONE)) ** 2;
+    ax = (ax / tilt) * strength;
+    ay = (ay / tilt) * strength;
+    if (!padCursor.active) {
+      const start = mousePoint || [canvas.width / 2, canvas.height / 2];
+      padCursor.x = start[0];
+      padCursor.y = start[1];
+      padCursor.active = true;
+    }
+    const step = PAD_SPEED * canvas.width * Math.min(elapsed, 100) / 1000;
+    const [dx, dy] = turnedDelta(ax * step, ay * step);
+    padCursor.x = Math.min(canvas.width - 1, Math.max(0, padCursor.x + dx));
+    padCursor.y = Math.min(canvas.height - 1, Math.max(0, padCursor.y + dy));
+    padCursor.movedAt = now;
+    Module._web_push_pointer(Math.round(padCursor.x), Math.round(padCursor.y), 0, 0);
+    padCursorNode.style.left = `${(padCursor.x / canvas.width) * 100}%`;
+    padCursorNode.style.top = `${(padCursor.y / canvas.height) * 100}%`;
+    padCursorNode.hidden = false;
+  }
+
   function pollPads(now) {
     padLoop = 0;
+    const elapsed = padLastFrame ? now - padLastFrame : 16;
+    padLastFrame = now;
     const pads = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(Boolean);
-    if (!pads.length) { padHeld.clear(); return; }
+    if (!pads.length) { padHeld.clear(); padLastFrame = 0; return; }
     if (Module && !document.hidden) {
       for (const pad of pads) {
+        movePadCursor(pad, now, elapsed);
         const edge = (index, onDown, onUp, repeat) => {
           const key = pad.index + ':' + index;
           const down = padPressed(pad, index);
@@ -1382,15 +1438,15 @@
         const clickDown = PAD_CLICK.some((index) => padPressed(pad, index));
         if (clickDown && !padHeld.has(clickKey)) {
           padHeld.set(clickKey, now);
-          Module._web_push_button(SDL_BUTTON_LEFT_PAD, 1);
+          padButton(SDL_BUTTON_LEFT_PAD, 1);
         } else if (!clickDown && padHeld.has(clickKey)) {
           padHeld.delete(clickKey);
-          Module._web_push_button(SDL_BUTTON_LEFT_PAD, 0);
+          padButton(SDL_BUTTON_LEFT_PAD, 0);
         }
         edge(PAD_BACK, () => Module._web_push_key(SDLK_ESCAPE, 1),
           () => Module._web_push_key(SDLK_ESCAPE, 0));
-        edge(PAD_START, () => Module._web_push_button(SDL_BUTTON_RIGHT, 1),
-          () => Module._web_push_button(SDL_BUTTON_RIGHT, 0));
+        edge(PAD_START, () => padButton(SDL_BUTTON_RIGHT, 1),
+          () => padButton(SDL_BUTTON_RIGHT, 0));
         edge(PAD_UP, () => Module._web_push_wheel(1), null, true);
         edge(PAD_DOWN, () => Module._web_push_wheel(-1), null, true);
       }
