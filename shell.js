@@ -1338,6 +1338,70 @@
 
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
+  // A game controller (standard mapping: PlayStation or Xbox pad): cross and
+  // the shoulder buttons and triggers click, circle is Escape (the script
+  // leaves its menus on it), Start is the right click (the menu), up and down
+  // turn the pages as the mouse wheel does (up opens the backlog), repeating
+  // while held. The browser only reports a pad once one of its buttons was
+  // pressed with the page shown.
+  const PAD_CLICK = [0, 4, 5, 6, 7];
+  const PAD_BACK = 1, PAD_START = 9, PAD_UP = 12, PAD_DOWN = 13;
+  const SDLK_ESCAPE = 27;
+  const SDL_BUTTON_LEFT_PAD = 1;
+  const padHeld = new Map(); // "pad:button" -> time it was pressed or repeated
+  let padLoop = 0;
+
+  function padPressed(pad, index) {
+    const button = pad.buttons[index];
+    return Boolean(button && (button.pressed || button.value > 0.5));
+  }
+
+  function pollPads(now) {
+    padLoop = 0;
+    const pads = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(Boolean);
+    if (!pads.length) { padHeld.clear(); return; }
+    if (Module && !document.hidden) {
+      for (const pad of pads) {
+        const edge = (index, onDown, onUp, repeat) => {
+          const key = pad.index + ':' + index;
+          const down = padPressed(pad, index);
+          const since = padHeld.get(key);
+          if (down && since === undefined) {
+            padHeld.set(key, now + 400);
+            onDown();
+          } else if (down && repeat && now >= since) {
+            padHeld.set(key, now + 120);
+            onDown();
+          } else if (!down && since !== undefined) {
+            padHeld.delete(key);
+            if (onUp) onUp();
+          }
+        };
+        // One click for all the click buttons together.
+        const clickKey = pad.index + ':click';
+        const clickDown = PAD_CLICK.some((index) => padPressed(pad, index));
+        if (clickDown && !padHeld.has(clickKey)) {
+          padHeld.set(clickKey, now);
+          Module._web_push_button(SDL_BUTTON_LEFT_PAD, 1);
+        } else if (!clickDown && padHeld.has(clickKey)) {
+          padHeld.delete(clickKey);
+          Module._web_push_button(SDL_BUTTON_LEFT_PAD, 0);
+        }
+        edge(PAD_BACK, () => Module._web_push_key(SDLK_ESCAPE, 1),
+          () => Module._web_push_key(SDLK_ESCAPE, 0));
+        edge(PAD_START, () => Module._web_push_button(SDL_BUTTON_RIGHT, 1),
+          () => Module._web_push_button(SDL_BUTTON_RIGHT, 0));
+        edge(PAD_UP, () => Module._web_push_wheel(1), null, true);
+        edge(PAD_DOWN, () => Module._web_push_wheel(-1), null, true);
+      }
+    }
+    padLoop = requestAnimationFrame(pollPads);
+  }
+
+  addEventListener('gamepadconnected', () => {
+    if (!padLoop) padLoop = requestAnimationFrame(pollPads);
+  });
+
   // On a touch screen the page takes the touches on the picture and hands
   // them to the engine itself: to tell a tap (a click, sent when the finger
   // lifts) from a swipe (down: the page before, which opens the backlog; up:
