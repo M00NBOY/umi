@@ -1362,13 +1362,33 @@
   let padLoop = 0;
   let padLastFrame = 0;
 
-  frame.addEventListener('mousemove', (event) => {
+  // The system's pointer is hidden once still, or as soon as the pad's own
+  // pointer moves; moving the mouse brings it back.
+  const MOUSE_SHOWN = 2500; // ms
+  let mouseTimer = 0;
+  let mouseScreen = '';
+
+  function hideMouse() {
+    clearTimeout(mouseTimer);
+    document.documentElement.classList.add('mouse-hidden');
+  }
+
+  addEventListener('mousemove', (event) => {
+    // Browsers also send a mousemove when what lies under a still mouse
+    // changes (hiding the pointer is enough): only real moves count.
+    const place = event.screenX + ',' + event.screenY;
+    if (place === mouseScreen) return;
+    mouseScreen = place;
+    document.documentElement.classList.remove('mouse-hidden');
+    clearTimeout(mouseTimer);
+    mouseTimer = setTimeout(hideMouse, MOUSE_SHOWN);
+    if (!frame.contains(event.target)) return;
     mousePoint = gamePoint(event);
     if (padCursor.active) {
       padCursor.active = false;
       padCursorNode.hidden = true;
     }
-  });
+  }, true);
 
   function padPressed(pad, index) {
     const button = pad.buttons[index];
@@ -1397,6 +1417,7 @@
       padCursor.x = start[0];
       padCursor.y = start[1];
       padCursor.active = true;
+      hideMouse();
     }
     const step = PAD_SPEED * canvas.width * Math.min(elapsed, 100) / 1000;
     const [dx, dy] = turnedDelta(ax * step, ay * step);

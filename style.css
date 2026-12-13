@@ -133,6 +133,9 @@ body.rotated #stage {
 
 #frame { position: relative; flex: none; background: #000; }
 
+/* A still mouse (shell.js); the engine sets the canvas's cursor inline. */
+.mouse-hidden, .mouse-hidden * { cursor: none !important; }
+
 /* The game controller's pointer, moved with the left stick. */
 #pad-cursor {
   position: absolute;

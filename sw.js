@@ -4,7 +4,7 @@
 // back, so a new version shows on the visit after it was published.
 'use strict';
 
-const CACHE = 'umineko-v7d08c76d7285';
+const CACHE = 'umineko-vdd3f1926e15c';
 const FILES = [
   './', 'index.html', 'play.html', 'style.css', 'app.webmanifest', 'icon.png',
   'library.js', 'library.css', 'store.js', 'store-worker.js', 'source.js', 'shell.js',
